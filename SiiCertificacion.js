@@ -57,6 +57,21 @@ function esRechazoPermisoAvance(html) {
   return RE_RECHAZO_PERMISO_AVANCE.test(limpiarTextoPortal(html || ''));
 }
 
+/**
+ * Empresa no inscrita en postulación. Exige «inscrito» o «inscrita».
+ *
+ * `pe_generar1` también dice «no est&aacute; autorizado» cuando el certificado no
+ * tiene permiso para generar el set. Un `includes('no est&aacute;')` sin la
+ * palabra inscrito marcaba ese rechazo como noInscrito y el llamador lo
+ * reportaba como SIN_POSTULACION. Se evalúa sobre el texto ya decodificado
+ * para cubrir la tilde, `est&aacute;` y el byte ISO-8859-1.
+ */
+const RE_NO_INSCRITO = /no\s+est[aá]\s+inscrit[oa]/i;
+
+function esNoInscrito(html) {
+  return RE_NO_INSCRITO.test(limpiarTextoPortal(html || ''));
+}
+
 /** pe_avance2 trae avance real: el paso en `<b>` o el estado de un set/libro,
  *  y no es a su vez una página de «no autorizado». */
 function tieneInfoAvance(html) {
@@ -234,7 +249,12 @@ class SiiCertificacion {
    * @param {Object} options.setsOpcionales - Sets opcionales a incluir {SET03: 'S', SET06: 'S', etc}
    * @param {boolean} [options.incluirBasico=true] - false no marca SET01. Para una empresa ya
    *   autorizada que certifica documentos nuevos; sin verificar todavía contra el portal.
-   * @returns {Promise<Object>} Información del set generado
+   * @returns {Promise<Object>} Información del set generado.
+   *   `success` es true si el recorrido HTTP no lanzó. Un rechazo del portal llega
+   *   igual con `success: true` y un flag: `noInscrito` (la empresa no está en
+   *   postulación) o `sinPermiso` (el certificado no puede entrar a esta opción).
+   *   Si `sinPermiso` es true, `noInscrito` es false y `textoPortal` trae el texto
+   *   legible de la página.
    */
   async generarSetPruebas(options = {}) {
     try {
@@ -247,8 +267,9 @@ class SiiCertificacion {
       let body = response.body || '';
 
       // 3. Si la sesión guardada causó "no inscrito", limpiar cookies y re-autenticar
-      //    desde pe_generar mismo (ensureSession hará el redirect TLS correcto)
-      if (body.includes('no est\u00e1 inscrito') || body.includes('no esta inscrito')) {
+      //    desde pe_generar mismo (ensureSession hará el redirect TLS correcto).
+      //    El mismo detector que el flag final: también calza `no est&aacute; inscrito`.
+      if (esNoInscrito(body)) {
         this.session.reset();
         response = await this.session.ensureSession('/cvc_cgi/dte/pe_generar');
         response = await this._handleRepresentacionPage(response);
@@ -276,19 +297,24 @@ class SiiCertificacion {
       // 6. Extraer checkboxes de sets opcionales disponibles
       const setsOpcionales = this._extractSetsOpcionales(body);
       
-      // 7. Información de la página
+      // 7. Información de la página.
+      //    sinPermiso y noInscrito no conviven: el rechazo de permiso también
+      //    contiene «no está», y antes se leía como empresa no inscrita.
+      const sinPermiso = esRechazoPermisoAvance(body);
+      const noInscrito = !sinPermiso && esNoInscrito(body);
       const info = {
         success: true,
         estadoSets,
         setsOpcionales,
         rawHtml: body,
-        // Detectar 'no inscrito' con y sin HTML entities (SII usa ISO-8859-1)
-        noInscrito: body.includes('no está inscrito') || body.includes('no esta inscrito') ||
-                    body.includes('no est&aacute;') || body.includes('no est\xE1 inscrito'),
+        noInscrito,
+        sinPermiso,
+        ...(sinPermiso ? { textoPortal: limpiarTextoPortal(body).slice(0, 1500) } : {}),
       };
 
-      // 8. Si se solicitó descargar, enviar formulario
-      if (options.descargar) {
+      // 8. Si se solicitó descargar, enviar formulario. En un rechazo no hay set
+      //    que bajar: pe_generar2 sobre esa página no aporta el TXT.
+      if (options.descargar && !sinPermiso && !noInscrito) {
         // Leer AUTORIZADA y TOTAL dinámicamente desde el HTML
         const autorizadaMatch = body.match(/name=["']?AUTORIZADA["']?[^>]*value=["']([^"']*)["']/i)
                              || body.match(/value=["']([^"']*)["'][^>]*name=["']?AUTORIZADA["']?/i);
