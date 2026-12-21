@@ -194,6 +194,16 @@ class SetsProvider {
         };
       }
 
+      // El certificado no puede entrar a pe_generar1. No es «no inscrito»: esa
+      // página también dice «no está» y antes se confundía con SIN_POSTULACION.
+      if (result.sinPermiso) {
+        return {
+          success: false,
+          error: 'El certificado no está autorizado por la empresa para generar el set de pruebas.' +
+            (result.textoPortal ? ` ${result.textoPortal}` : ''),
+        };
+      }
+
       // Si después del self-reauth interno de generarSetPruebas SIGUE mostrando
       // "no inscrito", la empresa genuinamente no está en el programa de postulación
       if (result.noInscrito) {
@@ -251,6 +261,13 @@ class SetsProvider {
             return {
               success: false,
               error: retryResult.error || 'Error al obtener sets tras re-autenticación',
+            };
+          }
+          if (retryResult.sinPermiso) {
+            return {
+              success: false,
+              error: 'El certificado no está autorizado por la empresa para generar el set de pruebas.' +
+                (retryResult.textoPortal ? ` ${retryResult.textoPortal}` : ''),
             };
           }
           if (retryResult.noInscrito) {

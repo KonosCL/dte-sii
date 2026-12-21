@@ -6,6 +6,8 @@ Versionado [SemVer](https://semver.org/lang/es/).
 ## [Unreleased]
 
 ### Agregado
+- `generarSetPruebas()` devuelve `sinPermiso` y, cuando es true, `textoPortal` con el
+  texto legible del rechazo de `pe_generar1`. El tipo está en `GenerarSetPruebasResult`.
 - `CertRunner.ejecutarSimulacionExportacion()` y `SetExportacion.casosSimulacion()`: simulación
   de exportación (factura de servicios, nota de crédito y nota de débito, sin referencia al SET)
   en un envío propio, para que la revisión de muestras impresas tenga una muestra de simulación
@@ -17,6 +19,15 @@ Versionado [SemVer](https://semver.org/lang/es/).
   acepta `{ archivo }` para guardar el envío fuera de `sets-prueba/`.
 
 ### Corregido
+- **`generarSetPruebas()` marcaba `noInscrito` cuando `pe_generar1` rechaza por permiso.**
+  El portal responde HTTP 200 con «no está autorizado por la empresa para ingresar a
+  esta opción» (`est&aacute;` en el HTML). El detector exigía solo `no est&aacute;`,
+  sin la palabra inscrito, y el llamador lo reportaba como `SIN_POSTULACION`. Ahora
+  `noInscrito` exige inscrito/inscrita (sobre el texto ya decodificado, así que también
+  calza `no est&aacute; inscrito` en el reintento de sesión de `pe_generar`). El rechazo
+  de permiso sale como `sinPermiso: true` con `textoPortal`, y en ese caso `noInscrito`
+  es false. `SetsProvider.obtenerSets` devuelve ese error en vez de seguir como si
+  hubiera un set.
 - **`verAvance()` se quedaba con `pe_avance6` cuando esa página rechaza por permisos y
   `pe_avance2` sí trae el avance.** En maullín, «Ver avance» (`pe_avance6`) responde
   «no está autorizado por la empresa para ingresar» a un usuario que «Declarar avance»

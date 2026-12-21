@@ -1055,6 +1055,18 @@ no está autorizado para ingresar a esa opción aunque el mismo certificado sí 
 consulta devuelve `pe_avance2` (`fuente: 'pe_avance2'`). Si las dos páginas rechazan,
 se conserva `pe_avance6`, igual que antes.
 
+### Generar set de pruebas (`pe_generar1`)
+
+`SiiCertificacion.generarSetPruebas()` distingue dos rechazos que el portal escribe
+parecido, ambos en HTTP 200:
+
+- `noInscrito: true` — la empresa no está inscrita en postulación («no está inscrito»
+  o «inscrita», también con `est&aacute;`).
+- `sinPermiso: true` — el certificado no está autorizado por la empresa para ingresar
+  a esa opción. `noInscrito` queda en false y `textoPortal` trae el texto de la página.
+
+`SetsProvider.obtenerSets()` propaga los dos como error, con mensajes distintos.
+
 ```javascript
 // Uso desde un proyecto ESM
 const { CertFolioHelper } = require('@devlas/dte-sii')

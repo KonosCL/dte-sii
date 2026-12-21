@@ -1135,6 +1135,34 @@ export class CertFolioHelper {
   prepararFolios(tipoDte: number, cantidad: number): Promise<CAF>;
 }
 
+/**
+ * Resultado de `SiiCertificacion.generarSetPruebas()`
+ * (`require('@devlas/dte-sii/SiiCertificacion.js')`; la clase no sale por `index.js`).
+ *
+ * `success` es true si el recorrido HTTP no lanzó. Un rechazo del portal llega
+ * con `success: true` y `noInscrito` o `sinPermiso`.
+ */
+export interface GenerarSetPruebasResult {
+  success: boolean;
+  error?: string;
+  estadoSets?: { nombre: string; estado: string }[];
+  setsOpcionales?: { id: string; nombre: string }[];
+  rawHtml?: string;
+  /**
+   * La empresa no está inscrita en postulación. Exige «inscrito» o «inscrita»:
+   * «no está autorizado» no activa este flag.
+   */
+  noInscrito?: boolean;
+  /**
+   * El certificado no tiene permiso para generar el set
+   * («no está autorizado … para ingresar a esta opción»).
+   * Si es true, `noInscrito` es false.
+   */
+  sinPermiso?: boolean;
+  /** Texto legible de la página, solo cuando `sinPermiso` es true. */
+  textoPortal?: string;
+}
+
 // ============================================
 // FUNCTION DECLARATIONS
 // ============================================
