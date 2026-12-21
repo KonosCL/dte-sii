@@ -17,6 +17,14 @@ Versionado [SemVer](https://semver.org/lang/es/).
   acepta `{ archivo }` para guardar el envío fuera de `sets-prueba/`.
 
 ### Corregido
+- **`verAvance()` se quedaba con `pe_avance6` cuando esa página rechaza por permisos y
+  `pe_avance2` sí trae el avance.** En maullín, «Ver avance» (`pe_avance6`) responde
+  «no está autorizado por la empresa para ingresar» a un usuario que «Declarar avance»
+  (`pe_avance2`) deja pasar, con el paso (por ejemplo `SET DE PRUEBAS`) y el estado de
+  los sets y libros. `verAvanceParsed()` y `CertRunner.consultarAvance()` recibían la
+  página de error y abortaban la certificación. Si `pe_avance6` trae ese rechazo y
+  `pe_avance2` trae el avance, se usa `pe_avance2` (`fuente: 'pe_avance2'` y un aviso).
+  Si las dos rechazan, se sigue devolviendo `pe_avance6`.
 - Exportación con forma de pago SIN PAGO (FmaPagExp 21): `OtraMoneda` va con MntExeOtrMnda y
   MntTotOtrMnda en 0 y sin TpoCambio, como lo exige el SII (reparo HED-1-803 "Forma de pago es
   Sin Pago. Mnt.Tot.en Otra Mon. debe ser cero", certificación 06-11-2026; es lo que emite

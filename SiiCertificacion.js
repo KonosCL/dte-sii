@@ -19,6 +19,9 @@ const SiiSession = require('./SiiSession.js');
 const { STEPS, emitProgress } = require('./utils/progress');
 const { resolveArtifactDir } = require('./utils/paths');
 const { textoVisible } = require('./utils/html-texto');
+const { createScopedLogger } = require('./utils/logger');
+
+const logCert = createScopedLogger('SiiCertificacion');
 
 /** Decodifica entidades HTML latinas (el portal SII las usa en vez de UTF-8 crudo) y limpia
  * tags/whitespace, para poder aplicar regex de texto sobre las respuestas de forma confiable. */
@@ -35,6 +38,33 @@ function limpiarTextoPortal(html) {
         .replace(/<style[\s\S]*?<\/style>/gi, ' ')
         .replace(/<[^>]+>/g, ' ')
   ).replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Rechazo de permiso en pe_avance2 / pe_avance6.
+ * Se evalúa sobre el texto visible: el portal manda `est&aacute;` (y a veces un
+ * salto de línea entre palabras). El mismo regex sobre el HTML crudo no calza,
+ * que es el fallo que tenía `esNoAutorizadoIngresarOpcion` antes de 2.13.1.
+ */
+const RE_RECHAZO_PERMISO_AVANCE =
+  /no est[aá] autorizad[oa](?:\s+por\s+la\s+empresa)?\s+para\s+ingresar|NO EST[AÁ] AUTORIZADO/i;
+
+const AVISO_FALLBACK_AVANCE =
+  'pe_avance6 («Ver avance») rechazó el ingreso por permisos. ' +
+  'pe_avance2 («Declarar avance») sí devolvió la etapa de la empresa; se usa esa respuesta.';
+
+function esRechazoPermisoAvance(html) {
+  return RE_RECHAZO_PERMISO_AVANCE.test(limpiarTextoPortal(html || ''));
+}
+
+/** pe_avance2 trae avance real: el paso en `<b>` o el estado de un set/libro,
+ *  y no es a su vez una página de «no autorizado». */
+function tieneInfoAvance(html) {
+  if (!html || esRechazoPermisoAvance(html)) return false;
+  const paso = html.match(/paso\s*<b>\s*([^<]+)<\/b>/i);
+  if (paso && paso[1].trim()) return true;
+  const texto = limpiarTextoPortal(html);
+  return /\b(?:SET|LIBRO)\b.{0,300}\b(?:REVISADO CONFORME|EN REVISION|POR REALIZAR|RECHAZADO|REPAROS|ANULADO|ENVIO CON ERRORES)\b/i.test(texto);
 }
 
 /**
@@ -1151,18 +1181,26 @@ class SiiCertificacion {
   }
 
   /**
-   * Consulta el estado de avance de la certificación
-   * @returns {Promise<Object>} Estado de avance
+   * Consulta el estado de avance de la certificación.
+   *
+   * Recorre pe_avance1 → pe_avance2 («Declarar avance») y después pe_avance5 →
+   * pe_avance6 («Ver avance»). En maullín, pe_avance6 responde «no está autorizado
+   * por la empresa para ingresar» a un usuario que pe_avance2 sí deja pasar, con
+   * el paso y el estado de los sets. Si pasa eso y pe_avance2 trae avance, se
+   * devuelve pe_avance2 (`fuente: 'pe_avance2'`). Si las dos páginas rechazan, se
+   * conserva pe_avance6, igual que antes.
+   *
+   * @returns {Promise<Object>} { success, avance, rawHtml, fuente, aviso? }
    */
   async verAvance() {
     try {
-      // 0. Visitar pe_avance1 y enviar formulario a pe_avance2 para "activar" la actualización
-      // El SII parece requerir este flujo para refrescar el estado internamente
+      // 0. Visitar pe_avance1 y enviar formulario a pe_avance2 para "activar" la actualización.
+      // El SII parece requerir este flujo para refrescar el estado internamente.
+      // El cuerpo de pe_avance2 se guarda: es el que tiene el paso cuando pe_avance6 rechaza.
       let activateResponse = await this.session.ensureSession('/cvc_cgi/dte/pe_avance1');
       activateResponse = await this._handleRepresentacionPage(activateResponse);
-      
-      // Enviar formulario a pe_avance2 con RUT (esto es lo que hace el portal web)
-      await this.session.submitForm(
+
+      const avance2Response = await this.session.submitForm(
         '/cvc_cgi/dte/pe_avance2',
         {
           RUT_EMP: this.rutEmpresa,
@@ -1171,7 +1209,8 @@ class SiiCertificacion {
         },
         'https://maullin.sii.cl/cvc_cgi/dte/pe_avance1'
       );
-      
+      const htmlAvance2 = avance2Response.body || '';
+
       // 1. Acceder a la página de ver avance
       let response = await this.session.ensureSession('/cvc_cgi/dte/pe_avance5');
       response = await this._handleRepresentacionPage(response);
@@ -1187,14 +1226,26 @@ class SiiCertificacion {
         'https://maullin.sii.cl/cvc_cgi/dte/pe_avance5'
       );
 
-      // 3. Parsear el estado de avance
-      const body = formResponse.body || '';
+      const htmlAvance6 = formResponse.body || '';
+      let body = htmlAvance6;
+      let fuente = 'pe_avance6';
+      let aviso;
+      if (esRechazoPermisoAvance(htmlAvance6) && tieneInfoAvance(htmlAvance2)) {
+        body = htmlAvance2;
+        fuente = 'pe_avance2';
+        aviso = AVISO_FALLBACK_AVANCE;
+        logCert.warn(aviso);
+      }
+
+      // 3. Parsear el estado de avance (de pe_avance6, o de pe_avance2 si hubo fallback)
       const avance = this._parseEstadoAvance(body);
 
       return {
         success: true,
         avance,
         rawHtml: body,
+        fuente,
+        ...(aviso ? { aviso } : {}),
       };
 
     } catch (error) {
@@ -1471,8 +1522,10 @@ class SiiCertificacion {
   }
 
   /**
-   * Consulta y parsea el estado de avance
-   * @returns {Promise<Object>} { success, etapaActual, estados: { setBasico: 'REVISADO CONFORME', ... }, rawHtml }
+   * Consulta y parsea el estado de avance.
+   * El HTML puede ser el de pe_avance6 o, si esa página rechazó por permisos, el de
+   * pe_avance2. Los dos usan el mismo `paso <b>…</b>` y los mismos `<b>` de estado.
+   * @returns {Promise<Object>} { success, etapaActual, estados, rawHtml, fuente, aviso? }
    */
   async verAvanceParsed() {
     const result = await this.verAvance();
@@ -1566,6 +1619,8 @@ class SiiCertificacion {
       estados,
       simulacionAprobadaIndicador,
       rawHtml: result.rawHtml,
+      fuente: result.fuente,
+      ...(result.aviso ? { aviso: result.aviso } : {}),
     };
   }
 
