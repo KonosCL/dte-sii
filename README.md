@@ -1045,6 +1045,16 @@ El directorio `cert/` contiene los helpers necesarios para ejecutar el proceso d
 - Intercambio de DTE entre contribuyentes (simulación)
 - Generación de muestras impresas
 
+### Consulta de avance (`pe_avance6` y `pe_avance2`)
+
+`SiiCertificacion.verAvance()` / `verAvanceParsed()` —y por lo tanto
+`CertRunner.consultarAvance()`— entran a `pe_avance2` («Declarar avance») y después a
+`pe_avance6` («Ver avance»). En maullín, `pe_avance6` a veces responde que el usuario
+no está autorizado para ingresar a esa opción aunque el mismo certificado sí entra a
+`pe_avance2`, y ahí está el paso de la empresa y el estado de los sets. En ese caso la
+consulta devuelve `pe_avance2` (`fuente: 'pe_avance2'`). Si las dos páginas rechazan,
+se conserva `pe_avance6`, igual que antes.
+
 ```javascript
 // Uso desde un proyecto ESM
 const { CertFolioHelper } = require('@devlas/dte-sii')
