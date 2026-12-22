@@ -359,8 +359,7 @@ class FolioService {
    *
    * Es el paso que va ANTES de pedir y muy antes de anular. Cuando el SII bloquea el
    * timbraje lo hace porque el contribuyente ya tiene folios sin usar; recuperarlos y
-   * emitir con ellos es justo lo que el SII pide para levantar el bloqueo, mientras que
-   * anular lo empeora (los folios anulados pesan 6 meses en contra del cupo).
+   * emitir con ellos es justo lo que el SII pide para levantar el bloqueo, o bien anular los folios sin utilizar para liberar el timbraje.
    *
    * ⚠️ Solo sirve un rango que por sí solo alcance: el generador de sets recibe UN CAF por
    * tipo (`cafManager.ensureCaf({ tipoDte })` en CertRunner), así que no se pueden juntar
@@ -516,11 +515,8 @@ class FolioService {
         `[FolioService] Tipo ${tipoDte}: ${result.errorCode} — anulando folios sin utilizar y reintentando...`
       );
       try {
-        // Acotado: acá sí interesan los folios viejos (son los que inflan
-        // FOLIOS_DISP), pero sin barrer el historial entero — anular de a
-        // cientos satura al SII y suma al contador de "anulados últimos 6
-        // meses", que también juega en contra del cupo.
-        const anul = await this.anularFolios({ tipoDte, maxRangos: 20 });
+        // Anular todos los rangos sin utilizar disponibles para destrabar el timbraje.
+        const anul = await this.anularFolios({ tipoDte, maxRangos: 200 });
 
         // Desglosar los motivos reales del rechazo: no todos son "ya recepcionado"
         // (folio consumido en un DTE enviado). También caen acá los folios ya
@@ -553,7 +549,7 @@ class FolioService {
               `El SII tiene bloqueado el timbraje del tipo ${tipoDte} y no quedan folios anulables ` +
               `(${anul.totalRechazados} rechazado(s)${detalleMotivos ? `: ${detalleMotivos}` : ''}). ` +
               `Para destrabarlo hay que emitir y enviar al SII documentos de este tipo con los folios ya timbrados, ` +
-              `o esperar: el SII recalcula el tope según la emisión y las anulaciones de los últimos 6 meses.`,
+              `o verificar si existen folios sin utilizar en otros tipos de documento o una situación tributaria pendiente en el SII.`,
           };
         }
 
@@ -822,10 +818,7 @@ class FolioService {
    *   rangos timbrados dentro de esos días. Sirve para limpiar los sobrantes de
    *   una corrida reciente sin tocar el historial de la empresa: sin este filtro
    *   la función barre TODOS los rangos sin utilizar, lo que en un RUT con
-   *   volumen real significa cientos de anulaciones contra el SII — y, peor, el
-   *   propio SII cuenta los folios anulados de los últimos 6 meses en contra del
-   *   cupo de timbraje. Verificado 2026-07-22: una limpieza sin acotar anuló 296
-   *   folios de un RUT antes de detenerla.
+   *   volumen real significa cientos de anulaciones contra el SII si se deja sin filtro en producción.
    */
   /**
    * Clave del registro de rangos ya anulados, por RUT y tipo de DTE.
@@ -906,11 +899,20 @@ class FolioService {
         }
         const clave = `${r.folioDesde}-${r.folioHasta}`;
         if (yaAnulados.has(clave)) return false;
+        const iniCheck = Number.isFinite(folioDesde) ? Math.max(r.folioDesde, folioDesde) : r.folioDesde;
+        const finCheck = Number.isFinite(folioHasta) ? Math.min(r.folioHasta, folioHasta) : r.folioHasta;
+        if (finCheck >= iniCheck && (finCheck - iniCheck) <= 500) {
+          let todosConocidos = true;
+          for (let f = iniCheck; f <= finCheck; f++) {
+            if (!yaAnulados.has(`${f}-${f}`)) { todosConocidos = false; break; }
+          }
+          if (todosConocidos) return false;
+        }
         return !vistos.has(clave);
       });
 
       // Limitar a los más recientes para evitar operaciones masivas
-      if (rangos.length > maxRangos) rangos = rangos.slice(-maxRangos);
+      if (rangos.length > maxRangos) rangos = rangos.slice(0, maxRangos);
 
       if (rangos.length === 0) {
         console.log(`[FolioService] Pasada ${pasada + 1}: sin rangos nuevos, finalizando`);
@@ -1064,6 +1066,7 @@ class FolioService {
         let i = 0;
         for (let folio = iniA; folio <= finA; folio++) {
           i++;
+          if (yaAnulados.has(`${folio}-${folio}`)) continue;
           process.stdout.write(`\r[FolioService] ${iniA}-${finA}: folio ${folio} (${i}/${count})  `);
           const singleFields = { ...formFields, FOLIO_INI_A: String(folio), FOLIO_FIN_A: String(folio) };
           let bs;

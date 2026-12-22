@@ -1,4 +1,4 @@
-﻿// Copyright (c) 2026 Devlas SpA — https://devlas.cl
+// Copyright (c) 2026 Devlas SpA — https://devlas.cl
 // Licencia MIT. Ver archivo LICENSE para mas detalles.
 /**
  * CertRunner - Orquestador del proceso de certificación SII
@@ -671,10 +671,7 @@ class CertRunner {
         // sobra —tipo 61 con MAX_AUTOR=6 para 3 folios, tipo 33 con 4 para 4— y en los
         // tres tipos el resultado fue `0 anulados`: el SII rechazó cada anulación.
         //
-        // O sea que la limpieza preventiva no compra nada. Y si algún día funcionara sería
-        // peor: el SII cuenta los folios anulados de los últimos 6 meses EN CONTRA del cupo
-        // (ver el comentario largo más abajo), así que anular de más acerca el bloqueo en
-        // vez de alejarlo. Se limpia solo cuando el cupo realmente no da.
+        // Se limpia cuando el cupo no alcanza o el timbraje está bloqueado.
         // `bloqueado` gana sobre todo lo demás: el SII no autoriza nada para este tipo y
         // no publica MAX_AUTOR, así que sin este chequeo `sinTope` daba true y se saltaba
         // la limpieza — que es lo único que puede destrabarlo.
@@ -732,9 +729,7 @@ class CertRunner {
 
         // ACOTADA a propósito. Sin corte por antigüedad la limpieza barre el historial
         // completo de la empresa: en un RUT con volumen real eso son cientos de
-        // anulaciones contra el SII y, peor, el SII cuenta los folios anulados de los
-        // últimos 6 meses EN CONTRA del cupo de timbraje — la limpieza terminaría
-        // provocando el bloqueo que intenta evitar. Verificado 2026-07-22: sin acotar
+        // anulaciones contra el SII en producción, donde el historial corresponde a documentos reales. Verificado 2026-07-22: sin acotar
         // anuló 296 folios de un RUT (rango 1851–2909) antes de detenerla a mano.
         //
         // Pero la ventana no puede ser la misma en los dos ambientes:
@@ -753,11 +748,11 @@ class CertRunner {
         // previo (ver _cafReusable), que resuelve el mismo bloqueo sin anular nada y sin
         // gastar el cupo de timbraje. Anular es para cuando el folio quedó autorizado
         // pero su CAF ya no está en disco.
-        const DIAS_LIMPIEZA = this.ambiente === 'produccion' ? 1 : 180;
+        const DIAS_LIMPIEZA = this.ambiente === 'produccion' ? 1 : null;
         const limpieza = await this.folioService.anularFolios({
           tipoDte: Number(tipoDte),
           soloUltimosDias: DIAS_LIMPIEZA,
-          maxRangos: 10,
+          maxRangos: this.ambiente === 'produccion' ? 10 : 200,
         });
         if (limpieza.totalAnulados > 0) {
           console.log(
@@ -805,8 +800,7 @@ class CertRunner {
       //
       // El SII bloquea el timbraje cuando el contribuyente ya tiene folios sin usar, y su
       // propio mensaje da la salida: "debe emitir y enviar documentos electrónicos al SII
-      // o anular folios". Emitir es lo que levanta el bloqueo; anular lo AGRAVA, porque
-      // los folios anulados pesan 6 meses en contra del cupo.
+      // o anular folios". Emitir o anular folios sin utilizar levanta el bloqueo.
       //
       // Para emitir hace falta el CAF de esos folios, y la reobtención del portal lo
       // devuelve sin gastar cupo. Por eso va acá: después de reusar lo que hay en disco y
