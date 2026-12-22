@@ -406,9 +406,7 @@ class CafSolicitor {
    *
    * Es la salida a un timbraje bloqueado que no cuesta cupo. Cuando el SII niega folios
    * nuevos dice, textual: "usted tiene disponible una cantidad de folios suficiente...
-   * debe emitir y enviar documentos electrónicos al SII o anular folios". Anular es
-   * contraproducente —los folios anulados pesan 6 meses EN CONTRA del cupo, así que
-   * profundiza el bloqueo—; emitir es lo que lo levanta. Pero para emitir hace falta el
+   * debe emitir y enviar documentos electrónicos al SII o anular folios". También se pueden anular folios sin utilizar, o emitir con el CAF existente si se recupera. Pero para emitir hace falta el
    * CAF, y si se perdió, esto lo recupera.
    *
    * ⚠️ El listado del paso 2 incluye rangos ANULADOS sin distinguirlos: recién al abrir
