@@ -15,10 +15,12 @@
  *    debe ser cero", certificación 06-11-2026). `OtraMoneda` va entonces con MntExeOtrMnda y
  *    MntTotOtrMnda en 0 y sin TpoCambio (TpoCambio es opcional en el XSD; MntTotOtrMnda no),
  *    como lo emite LibreDTE. Los totales en la moneda de la operación no cambian.
- *  - `DescuentoMonto` y `RecargoMonto` de una línea son enteros (MntImpType) aunque la línea
- *    tenga decimales: así lo define el XSD de exportación. `MontoItem` admite hasta 4
- *    decimales: se calcula con el porcentaje exacto y se redondea una sola vez al final,
- *    no restando o sumando el entero ya redondeado.
+ *  - `DescuentoMonto` y `RecargoMonto` de una línea son enteros (MntImpType) en el XSD de
+ *    exportación, y el validador del SII exige que `MontoItem = QtyItem * PrcItem - DescuentoMonto
+ *    + RecargoMonto` cuadre exactamente (envío 266428524, 23-12-2026: enviar MontoItem=50.6 con
+ *    RecargoMonto=5 rechazó la línea que sí pasaba con MontoItem=51). Además, para descuentos con
+ *    mitad exacta (.5), el SII espera el redondeo mitad-hacia-arriba sobre el neto de la línea
+ *    (p. ej. 555 × 146 = 81030, 5% = 4051.5 → MontoItem 76979 y DescuentoMonto 4051).
  *  - Ningún campo de `Transporte/Aduana` es obligatorio en el XSD. Las reglas de cuáles van
  *    (cláusula, vía, puertos, bultos, país) son del formato del SII y se revisan contra el caso
  *    del set, no contra el esquema: un documento sin ellos valida y aun así es rechazado.
@@ -101,26 +103,24 @@ function buildDetalleExportacion(items, { moneda } = {}) {
     let monto = redondearMonto(cantidad * precio, moneda);
     const pct = Number(item.descuentoPct || 0);
     if (pct > 0) {
-      // DescuentoMonto es entero en el XSD de exportación (MntImpType). MontoItem no:
-      // se resta el porcentaje exacto y se redondea una sola vez, para no perder
-      // decimales (555 × 146 con 5% → 76978.5, no 76978).
-      const descuentoExacto = monto * pct / 100;
+      // DescuentoMonto es entero (MntImpType) y el SII exige MontoItem = Qty*Prc - DescuentoMonto.
+      // Para mitades exactas (.5), -Math.round(-x) redondea el descuento mitad-hacia-abajo,
+      // equivalente a redondear el neto (bruto - descuento) mitad-hacia-arriba como hace el SII
+      // (555 × 146 = 81030, 5% = 4051.5 → DescuentoMonto 4051, MontoItem 76979).
       det.DescuentoPct = redondear(pct, 2);
-      const descuento = Math.round(descuentoExacto);
+      const descuento = -Math.round(-(monto * pct / 100)) || 0;
       if (descuento > 0) det.DescuentoMonto = descuento;
-      monto = redondearMonto(monto - descuentoExacto, moneda);
+      monto = redondearMonto(monto - descuento, moneda);
     }
     // Recargo de la línea (p. ej. comisiones en el exterior). Va después del descuento en el
-    // XSD y, como DescuentoMonto, es entero. El recargo se calcula sobre el bruto de la
-    // línea (cantidad × precio), igual que antes; MontoItem suma el porcentaje exacto.
+    // XSD y, como DescuentoMonto, es entero; MontoItem cuadra exactamente con RecargoMonto.
     const rpct = Number(item.recargoPct || 0);
     if (rpct > 0) {
       const bruto = redondearMonto(cantidad * precio, moneda);
-      const recargoExacto = bruto * rpct / 100;
       det.RecargoPct = redondear(rpct, 2);
-      const recargo = Math.round(recargoExacto);
+      const recargo = Math.round(bruto * rpct / 100);
       if (recargo > 0) det.RecargoMonto = recargo;
-      monto = redondearMonto(monto + recargoExacto, moneda);
+      monto = redondearMonto(monto + recargo, moneda);
     }
     det.MontoItem = monto;
     return det;
