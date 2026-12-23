@@ -19,6 +19,14 @@ Versionado [SemVer](https://semver.org/lang/es/).
   acepta `{ archivo }` para guardar el envío fuera de `sets-prueba/`.
 
 ### Corregido
+- **Exportación: `MontoItem` con descuento o recargo porcentual conserva los decimales de la moneda.**
+  `buildDetalleExportacion` redondeaba el porcentaje a entero (`DescuentoMonto`/`RecargoMonto`
+  son `MntImpType`) y restaba o sumaba ese entero, así que `MontoItem` perdía los decimales
+  que `<Exportaciones>` admite (hasta 4). El SII rechazó un set de certificación
+  (23-12-2026, factura 110 en FRANCO SZ) con «Los Datos de la Linea 1 del Detalle No Cuadran»
+  porque 555 × 146 con 5% quedó en 76978 en vez de 76978.5. Ahora se emite el entero en
+  `DescuentoMonto`/`RecargoMonto` y `MontoItem` se calcula con el porcentaje exacto,
+  redondeado una sola vez según la moneda.
 - **`generarSetPruebas()` marcaba `noInscrito` cuando `pe_generar1` rechaza por permiso.**
   El portal responde HTTP 200 con «no está autorizado por la empresa para ingresar a
   esta opción» (`est&aacute;` en el HTML). El detector exigía solo `no est&aacute;`,
