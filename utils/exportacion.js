@@ -16,7 +16,9 @@
  *    MntTotOtrMnda en 0 y sin TpoCambio (TpoCambio es opcional en el XSD; MntTotOtrMnda no),
  *    como lo emite LibreDTE. Los totales en la moneda de la operación no cambian.
  *  - `DescuentoMonto` y `RecargoMonto` de una línea son enteros (MntImpType) aunque la línea
- *    tenga decimales: así lo define el XSD de exportación.
+ *    tenga decimales: así lo define el XSD de exportación. `MontoItem` admite hasta 4
+ *    decimales: se calcula con el porcentaje exacto y se redondea una sola vez al final,
+ *    no restando o sumando el entero ya redondeado.
  *  - Ningún campo de `Transporte/Aduana` es obligatorio en el XSD. Las reglas de cuáles van
  *    (cláusula, vía, puertos, bultos, país) son del formato del SII y se revisan contra el caso
  *    del set, no contra el esquema: un documento sin ellos valida y aun así es rechazado.
@@ -99,21 +101,26 @@ function buildDetalleExportacion(items, { moneda } = {}) {
     let monto = redondearMonto(cantidad * precio, moneda);
     const pct = Number(item.descuentoPct || 0);
     if (pct > 0) {
-      // DescuentoMonto es entero en el XSD de exportación (MntImpType).
-      const descuento = Math.round(monto * pct / 100);
+      // DescuentoMonto es entero en el XSD de exportación (MntImpType). MontoItem no:
+      // se resta el porcentaje exacto y se redondea una sola vez, para no perder
+      // decimales (555 × 146 con 5% → 76978.5, no 76978).
+      const descuentoExacto = monto * pct / 100;
       det.DescuentoPct = redondear(pct, 2);
+      const descuento = Math.round(descuentoExacto);
       if (descuento > 0) det.DescuentoMonto = descuento;
-      monto = redondearMonto(monto - descuento, moneda);
+      monto = redondearMonto(monto - descuentoExacto, moneda);
     }
     // Recargo de la línea (p. ej. comisiones en el exterior). Va después del descuento en el
-    // XSD y, como DescuentoMonto, es entero.
+    // XSD y, como DescuentoMonto, es entero. El recargo se calcula sobre el bruto de la
+    // línea (cantidad × precio), igual que antes; MontoItem suma el porcentaje exacto.
     const rpct = Number(item.recargoPct || 0);
     if (rpct > 0) {
       const bruto = redondearMonto(cantidad * precio, moneda);
-      const recargo = Math.round(bruto * rpct / 100);
+      const recargoExacto = bruto * rpct / 100;
       det.RecargoPct = redondear(rpct, 2);
+      const recargo = Math.round(recargoExacto);
       if (recargo > 0) det.RecargoMonto = recargo;
-      monto = redondearMonto(monto + recargo, moneda);
+      monto = redondearMonto(monto + recargoExacto, moneda);
     }
     det.MontoItem = monto;
     return det;

@@ -533,9 +533,11 @@ test("formato real: flete y seguro como recargos, servicios e IndServicio, líne
   const [s1, s2, s3] = p2.map((p) => p.datos);
   assert.equal(s1.Encabezado.IdDoc.IndServicio, 3);
   assert.equal(s1.Encabezado.Transporte.Aduana.CodModVenta, undefined, "servicios: sin modalidad inventada");
-  assert.deepEqual(s1.Detalle[0], { NroLinDet: 1, IndExe: 1, NmbItem: "ASESORIAS Y PROYECTOS PROFESIONALES", QtyItem: 1, PrcItem: 71, RecargoPct: 10, RecargoMonto: 7, MontoItem: 78 });
+  assert.deepEqual(s1.Detalle[0], { NroLinDet: 1, IndExe: 1, NmbItem: "ASESORIAS Y PROYECTOS PROFESIONALES", QtyItem: 1, PrcItem: 71, RecargoPct: 10, RecargoMonto: 7, MontoItem: 78.1 });
   assert.equal(s1.Referencia[1].TpoDocRef, 812);
   assert.equal(s2.Detalle[0].DescuentoPct, 5);
+  assert.equal(s2.Detalle[0].DescuentoMonto, 6908, "5% de 808 × 171 = 6908.4, entero en el XSD");
+  assert.equal(s2.Detalle[0].MontoItem, 131259.6, "MontoItem resta el 5% exacto, no el entero");
   assert.equal(s2.Detalle[1].DescuentoPct, undefined, "el descuento es solo de la línea 1");
   assert.deepEqual(s2.Referencia.slice(1).map((r) => r.TpoDocRef), [807, 809]);
   assert.deepEqual(s2.DscRcgGlobal.map((d) => d.GlosaDR), ["COMISIONES EN EL EXTRANJERO", "FLETE", "SEGURO"]);
